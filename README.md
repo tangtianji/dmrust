@@ -265,6 +265,40 @@ cargo test
 > dm-pure 零外部依赖、读路径更轻，但仍在快速迭代（存在上述响应解析 bug）。
 > 复现：`cd bench-compare && cargo run --release`（需先配置 DM_* 环境变量）。
 
+## 复杂场景三驱动对比（dmrust / dmPython / dm-pure）
+
+`tools/complex_bench.py` 编排 10 个复杂场景（JOIN、聚合、子查询、分页、混合事务、
+宽类型读写、批量载入/读取、4 线程并发读写）的三驱动对比：数据形状三驱动一致、
+schema 隔离（test1/test2/test3）、每轮独立进程。协议：**每驱动 3 轮、轮间 10s、
+驱动间 30s**，表中为三轮均值（rows/s）。
+
+| 场景 | dmrust | dmPython 2.5.7 | dm-pure 1.2.4 | 最优 |
+|---|---:|---:|---:|:--:|
+| join（20k 行关联） | 507 073 | 406 800 | 564 542 | dm-pure |
+| aggregate（GROUP BY/HAVING） | **2 339 611** | 2 304 172 | 2 105 679 | dmrust |
+| subquery（IN/EXISTS/标量子查询） | **1 526 887** | 1 466 185 | 1 316 026 | dmrust |
+| pagination（LIMIT/OFFSET 400 页） | **13 525** | 13 264 | 12 957 | dmrust |
+| txn_mixed（10 提交 + 1 回滚事务） | **14 599** | 14 535 | 12 633 | dmrust |
+| types_write（中文/DECIMAL/日期时间宽行） | 50 860 | 41 767 | **55 182** | dm-pure |
+| types_read（全量读取 + 校验和） | **198 018** | 141 626 | 186 771 | dmrust |
+| bulk_load（数组绑定 20k 行） | 66 488 | 50 020 | **86 332** | dm-pure |
+| bulk_read（全量读取 + 校验和） | 236 980 | 176 453 | **328 808** | dm-pure |
+| pool_concurrent（4×5k 并发读写） | **114 796** | 65 359 | 109 260 | dmrust |
+
+结论：
+
+- **dmrust 对 dmPython 十场全胜**（无 GIL、无对象分配开销；并发场景差距最大，1.75×）；
+- **dm-pure 胜在纯帧传输路径**（bulk 载入/读取、join 扫描、宽类型写入）：直接发协议帧，
+  没有 DPI C 库间接层；
+- **dmrust 胜在查询执行与事务/并发路径**（聚合/子查询/分页/事务/类型读取/池并发）：
+  服务端执行为主，dmrust 的数组化取数 + 借用访问器把客户端开销压到最低；
+- **实测发现 dm-pure 1.2.4 的 bug**：CLOB/BLOB 写入（`execute` 与 `executemany` 均复现）
+  静默写空值（`bench-compare/src/bin/enc_probe` 可复现），故本对比的宽类型场景不含 LOB 列；
+  LOB 的正确性与性能覆盖由 dmrust 自身测试套件（t20/t26）保证。
+
+复现：`source tools/env.sh && python3 tools/complex_bench.py`（`--quick` 单轮；
+结果同时写入 `tools/complex_bench_results.md`）。
+
 ## 中文兼容性
 
 集成测试 `t12_chinese_compatibility` 覆盖：
@@ -306,8 +340,8 @@ dmrust/
 │   └── pool.rs        # 同步连接池
 ├── examples/          # demo / bench / schema_probe / fetch_size_probe / batch_probe
 ├── tests/             # 真库测试：integration.rs（13 项基础）+ complex.rs（9 项复杂场景）
-├── tools/             # dmPython 对比基准脚本、env.sh 连接参数模板
-└── bench-compare/     # 与 dm-pure 头对头对比基准（独立 crate，不发布）
+├── tools/             # 对比基准脚本（dmPython / 复杂场景三驱动）、env.sh 模板
+└── bench-compare/     # 对比基准（独立 crate，不发布）：dm-pure 头对头 + 复杂场景
 ```
 
 ## 许可
