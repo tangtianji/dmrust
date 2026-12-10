@@ -1,0 +1,32 @@
+[package]
+name = "dmrust"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "High-performance Rust driver for the Dameng (达梦) database, built on the DM DPI C API with runtime dynamic loading"
+license = "Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/tangtianji/dmrust"
+homepage = "https://github.com/tangtianji/dmrust"
+keywords = ["dameng", "dm", "database", "driver", "dpi"]
+categories = ["database"]
+
+[lib]
+name = "dm_rust"
+path = "src/lib.rs"
+
+[dependencies]
+libloading = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+encoding_rs = "0.8"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+[[example]]
+name = "demo"
+
+[[example]]
+name = "bench"

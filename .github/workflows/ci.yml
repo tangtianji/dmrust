@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: fmt / clippy / test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: rustfmt
+        run: cargo fmt --all --check
+      - name: clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: build
+        run: cargo build --all-targets
+      # 未配置 DM_* 环境变量时，真库集成测试自动跳过（仅跑单元 + 文档测试）
+      - name: test
+        run: cargo test
+      - name: bench-compare build
+        run: cargo build --release
+        working-directory: bench-compare
+
+  # 真库全量测试（需要 DM8 服务；手动触发，凭据走仓库 secrets）
+  live-db-test:
+    name: live DB test (manual)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: test against live DM server
+        env:
+          DM_HOST: ${{ secrets.DM_HOST }}
+          DM_USER: ${{ secrets.DM_USER }}
+          DM_PASS: ${{ secrets.DM_PASS }}
+        run: cargo test
