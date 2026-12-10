@@ -6,3 +6,6 @@ tools/env.sh
 
 # 达梦 DPI 头文件（达梦专有，不随仓库分发；构建不依赖，见 README）
 vendor/
+# Python 字节码缓存
+__pycache__/
+*.pyc
